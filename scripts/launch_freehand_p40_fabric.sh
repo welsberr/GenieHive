@@ -25,6 +25,7 @@ may retain the identified RustDesk desktop process (under 256 MiB and 2% GPU
 utilization); all other selected devices must be idle.
 The script does not change power limits. It stops its child services when
 FreeHand exits or the script receives a termination signal.
+The P40 context defaults to 32768 tokens; override it with P40_CTX_SIZE.
 
 Examples:
   GENIEHIVE_VENV=/path/to/geniehive/.venv P40_GPUS=2 \\
@@ -70,6 +71,7 @@ SERVER="${LLAMA_SERVER_BIN:-$EVAL_ROOT/glimmer15-20261219/build/bin/llama-server
 SERVER_DIR="$(dirname "$SERVER")"
 GPU_LIST="${P40_GPUS:-2}"
 PORT_BASE="${P40_PORT_BASE:-19190}"
+CTX_SIZE="${P40_CTX_SIZE:-32768}"
 GPU_MAX_TEMP="${P40_MAX_TEMP_C:-55}"
 CONTROL_PORT="${GENIEHIVE_PORT:-8800}"
 NODE_PORT="${GENIEHIVE_NODE_PORT:-8891}"
@@ -182,7 +184,7 @@ for gpu in "${GPUS[@]}"; do
   env CUDA_VISIBLE_DEVICES="$uuid" CUDA_DEVICE_ORDER=PCI_BUS_ID \
     GGML_CUDA_DISABLE_FUSION="${P40_CUDA_DISABLE_FUSION:-1}" \
     LD_LIBRARY_PATH="$SERVER_DIR:$EVAL_ROOT/qwen4-q4-20261209/cuda-12.6/lib:$EVAL_ROOT/qwen4-q4-20261209/gcc13-sysroot/lib" "$SERVER" --model "$MODEL" --host 127.0.0.1 --port "$port" \
-    --parallel 1 --threads 6 --ctx-size 8192 --n-gpu-layers 99 --jinja --flash-attn on \
+    --parallel 1 --threads 6 --ctx-size "$CTX_SIZE" --n-gpu-layers 99 --jinja --flash-attn on \
     --batch-size 512 --ubatch-size 256 --alias "$MODEL_ALIAS" --no-webui \
     --model-draft "$DRAFT" --spec-type draft-dflash2 --spec-draft-n-max 15 --spec-draft-ngl 99 \
     --fit off --cache-ram 0 --cache-type-k f16 --cache-type-v f16 --no-context-shift \
@@ -270,7 +272,7 @@ case "$HARNESS" in
     cat >"$CODEX_HOME/config.toml" <<EOF
 model = "$MODEL_ALIAS"
 model_provider = "geniehive_local"
-model_context_window = 8192
+model_context_window = $CTX_SIZE
 model_reasoning_effort = "low"
 web_search = "disabled"
 
@@ -293,7 +295,7 @@ EOF
     PI_AGENT_DIR="$RUN_DIR/pi-agent"
     mkdir -p "$PI_AGENT_DIR"; chmod 700 "$PI_AGENT_DIR"
     cat >"$PI_AGENT_DIR/models.json" <<EOF
-{"providers":{"local":{"baseUrl":"http://127.0.0.1:$CONTROL_PORT/v1","api":"openai-completions","apiKey":"$CLIENT_KEY","models":[{"id":"$ROLE","name":"GenieHive routed P40 pool","reasoning":true,"input":["text"],"contextWindow":8192,"maxTokens":1400,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}}]}}}
+{"providers":{"local":{"baseUrl":"http://127.0.0.1:$CONTROL_PORT/v1","api":"openai-completions","apiKey":"$CLIENT_KEY","models":[{"id":"$ROLE","name":"GenieHive routed P40 pool","reasoning":true,"input":["text"],"contextWindow":$CTX_SIZE,"maxTokens":1400,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}}]}}}
 EOF
     PI_CODING_AGENT_DIR="$PI_AGENT_DIR" pi --provider local --model "$ROLE" "$@"
     exit $?
