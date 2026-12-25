@@ -247,6 +247,31 @@ cd "${FREEHAND_WORKDIR:-$PWD}"
 case "$HARNESS" in
   freehand)
     [[ -x "$FREEHAND_BIN" ]] || die "freehand executable missing: $FREEHAND_BIN (set FREEHAND_VENV or FREEHAND_BIN)"
+    "$PYTHON" - "$ROLE" "$CTX_SIZE" <<'PY'
+import fcntl, json, os, sys, uuid
+from pathlib import Path
+
+home = Path(os.environ.get("FREEHAND_HOME") or (Path.home() / ".freehand"))
+home.mkdir(parents=True, exist_ok=True, mode=0o700)
+path = home / "models.json"
+with (home / "config.lock").open("a+", encoding="utf-8") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Cannot read FreeHand model metadata: {exc}")
+    if not isinstance(data, dict) or not isinstance(data.get("models", {}), dict):
+        raise SystemExit("FreeHand models.json must contain an object-valued 'models' field")
+    models = data.setdefault("models", {})
+    existing = models.get(sys.argv[1], {})
+    if not isinstance(existing, dict):
+        raise SystemExit(f"Invalid FreeHand metadata for model {sys.argv[1]}")
+    models[sys.argv[1]] = {**existing, "context_window": int(sys.argv[2])}
+    tmp = home / f".models.json.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp"
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+PY
     "$FREEHAND_BIN" --provider openai-chat --api-base "http://127.0.0.1:$CONTROL_PORT/v1" \
       --api-key-env GENIEHIVE_CLIENT_KEY --model "$ROLE" "$@"
     exit $?
