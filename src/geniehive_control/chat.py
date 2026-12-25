@@ -36,12 +36,21 @@ def _strip_reasoning_from_sse_chunk(chunk: bytes) -> bytes:
     lines = chunk.split(b"\n")
     out: list[bytes] = []
     for line in lines:
-        if line.startswith(b"data: ") and not line.startswith(b"data: [DONE]"):
+        if line.startswith(b"data:"):
+            value = line[5:]
+            prefix = b"data:"
+            if value.startswith(b" "):
+                prefix += b" "
+                value = value[1:]
+            if value.rstrip(b"\r") == b"[DONE]":
+                out.append(line)
+                continue
             try:
-                data = json.loads(line[6:])
+                data = json.loads(value)
                 data = _strip_reasoning_fields(data)
-                out.append(b"data: " + json.dumps(data, separators=(",", ":")).encode())
-            except Exception:
+                ending = b"\r" if line.endswith(b"\r") else b""
+                out.append(prefix + json.dumps(data, separators=(",", ":")).encode() + ending)
+            except (UnicodeDecodeError, ValueError, TypeError):
                 out.append(line)
         else:
             out.append(line)
@@ -103,11 +112,18 @@ async def stream_chat_completion(
     *,
     upstream: UpstreamClient,
 ) -> AsyncGenerator[bytes, None]:
-    """Yield SSE bytes from upstream, stripping reasoning fields from each chunk."""
+    """Strip reasoning from SSE lines, even when transport chunks split a line."""
+    pending = bytearray()
     async for chunk in upstream.chat_completions_stream(
         service["endpoint"], upstream_body, service=service
     ):
-        yield _strip_reasoning_from_sse_chunk(chunk)
+        pending.extend(chunk)
+        while (newline := pending.find(b"\n")) >= 0:
+            line = bytes(pending[:newline + 1])
+            del pending[:newline + 1]
+            yield _strip_reasoning_from_sse_chunk(line)
+    if pending:
+        yield _strip_reasoning_from_sse_chunk(bytes(pending))
 
 
 async def proxy_embeddings(

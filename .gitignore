@@ -6,10 +6,6 @@ __pycache__/
 .venv/
 .benchmarks/
 
-state/*.sqlite3
-state/*.sqlite3.*
-state/*.db
-state/*.db.*
-state/*.log
+state/
 
 .DS_Store

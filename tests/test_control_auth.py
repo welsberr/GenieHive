@@ -32,6 +32,8 @@ storage:
     assert client.get("/v1/models").status_code == 401
     ok = client.get("/v1/models", headers={"X-Api-Key": "static-key"})
     assert ok.status_code == 200
+    bearer_ok = client.get("/v1/models", headers={"Authorization": "Bearer static-key"})
+    assert bearer_ok.status_code == 200
 
 
 def test_empty_static_keys_still_allow_development_access(tmp_path: Path) -> None:
@@ -102,6 +104,9 @@ storage:
         "allowed_models": ["archive_migrator"],
         "allowed_operations": ["chat"],
     }
+    bearer_ok = client.get("/_test/client-context", headers={"Authorization": f"Bearer {raw_key}"})
+    assert bearer_ok.status_code == 200
+    assert bearer_ok.json()["key_id"] == "ck_named"
     touched = app.state.registry.get_client_key("ck_named")
     assert touched is not None
     assert touched["last_used_at"] is not None

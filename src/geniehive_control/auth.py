@@ -37,9 +37,20 @@ def _set_client_context(request: Request, context: ClientContext) -> None:
     request.state.client_context = context
 
 
+def _client_api_key(request: Request) -> str | None:
+    provided = request.headers.get("X-Api-Key")
+    if provided:
+        return provided
+    authorization = request.headers.get("Authorization", "")
+    scheme, separator, value = authorization.partition(" ")
+    if separator and scheme.lower() == "bearer" and value.strip():
+        return value.strip()
+    return None
+
+
 def require_client_auth(request: Request) -> ClientContext:
     cfg = request.app.state.cfg
-    provided = request.headers.get("X-Api-Key")
+    provided = _client_api_key(request)
 
     if cfg.auth.client_api_keys and provided in cfg.auth.client_api_keys:
         context = ClientContext(auth_kind="static")

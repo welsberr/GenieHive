@@ -367,6 +367,35 @@ def test_strip_reasoning_from_sse_chunk_passes_done_unchanged() -> None:
     assert _strip_reasoning_from_sse_chunk(done_chunk) == done_chunk
 
 
+def test_stream_chat_completion_sanitizes_lines_split_across_transport_chunks() -> None:
+    # SSE boundaries and HTTP transport chunk boundaries are independent.
+    chunks = [
+        b'data:{"choices":[{"delta":{"reason',
+        b'ing_content":"private","tool_calls":[{"index":0,',
+        b'"function":{"name":"bash","arguments":"{}"}}]}}]}\r\n\r',
+        b'\ndata: [DONE]\n\n',
+    ]
+
+    class Upstream:
+        async def chat_completions_stream(self, *args, **kwargs):
+            for chunk in chunks:
+                yield chunk
+
+    async def run() -> bytes:
+        result = bytearray()
+        async for chunk in stream_chat_completion({"endpoint": "http://example"}, {}, upstream=Upstream()):
+            result.extend(chunk)
+        return bytes(result)
+
+    result = asyncio.run(run())
+    line = result.splitlines()[0]
+    delta = json.loads(line[len(b"data:"):])["choices"][0]["delta"]
+    assert "reasoning_content" not in delta
+    assert delta["tool_calls"][0]["function"]["name"] == "bash"
+    assert b"private" not in result
+    assert result.endswith(b"data: [DONE]\n\n")
+
+
 def test_stream_chat_completion_yields_processed_chunks(tmp_path: Path) -> None:
     registry = _build_registry(tmp_path)
 
