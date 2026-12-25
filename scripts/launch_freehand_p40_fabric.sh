@@ -25,7 +25,8 @@ may be idle or have up to 256 MiB and 2% GPU utilization in background use;
 other selected devices must be idle. Existing processes are never stopped.
 The script does not change power limits. It stops its child services when
 FreeHand exits or the script receives a termination signal.
-The P40 context defaults to 32768 tokens; override it with P40_CTX_SIZE.
+The P40 context defaults to 262144 tokens, the largest recorded working size
+for this exact model, draft and server build. Lower it with P40_CTX_SIZE.
 
 Examples:
   GENIEHIVE_VENV=/path/to/geniehive/.venv P40_GPUS=2 \\
@@ -71,7 +72,7 @@ SERVER="${LLAMA_SERVER_BIN:-$EVAL_ROOT/glimmer15-20261219/build/bin/llama-server
 SERVER_DIR="$(dirname "$SERVER")"
 GPU_LIST="${P40_GPUS:-2}"
 PORT_BASE="${P40_PORT_BASE:-19190}"
-CTX_SIZE="${P40_CTX_SIZE:-32768}"
+CTX_SIZE="${P40_CTX_SIZE:-262144}"
 GPU_MAX_TEMP="${P40_MAX_TEMP_C:-55}"
 CONTROL_PORT="${GENIEHIVE_PORT:-8800}"
 NODE_PORT="${GENIEHIVE_NODE_PORT:-8891}"
