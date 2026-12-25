@@ -21,8 +21,8 @@ checkout. Control and node services use GENIEHIVE_VENV/bin/python.
 Set P40_GPUS to a comma-separated list of 1 to 4 GPU indices (default: 2).
 GPU 1 and GPU 3 are currently excluded pending cooling clearance. Selected
 GPUs must be below 33 C at startup and at their existing 125 W limit. GPU 0
-may retain the identified RustDesk desktop process (under 256 MiB and 2% GPU
-utilization); all other selected devices must be idle.
+may be idle or have up to 256 MiB and 2% GPU utilization in background use;
+other selected devices must be idle. Existing processes are never stopped.
 The script does not change power limits. It stops its child services when
 FreeHand exits or the script receives a termination signal.
 The P40 context defaults to 32768 tokens; override it with P40_CTX_SIZE.
@@ -115,27 +115,12 @@ while IFS=',' read -r index uuid pci name temp power memory util; do
   [[ "$power" == '125.00' ]] || die "GPU $index is not at the expected 125 W limit"
   (( temp < 33 )) || die "GPU $index is too warm for startup: ${temp}C"
   if [[ "$index" == 0 ]]; then
-    (( memory < 256 && util <= 2 )) || die "GPU 0 exceeds the RustDesk desktop allowance: ${memory}MiB, ${util}%"
+    (( memory < 256 && util <= 2 )) || die "GPU 0 exceeds the background activity allowance: ${memory}MiB, ${util}%"
   else
     (( memory < 512 && util == 0 )) || die "GPU $index is not idle: ${memory}MiB, ${util}%"
   fi
   printf 'Selected GPU %s %s %s at %s C / %s W\n' "$index" "$uuid" "$pci" "$temp" "$power"
 done <<< "$GPU_CSV"
-
-if [[ -n "${SEEN[0]:-}" ]]; then
-  COMPUTE_CSV="$(nvidia-smi --query-compute-apps=gpu_uuid,pid,process_name,used_gpu_memory --format=csv,noheader,nounits)" || die 'cannot verify GPU 0 process identity'
-  GPU0_UUID="$(nvidia-smi -i 0 --query-gpu=uuid --format=csv,noheader | tr -d '[:space:]')"
-  GPU0_ROWS=0
-  while IFS=',' read -r process_uuid process_pid process_name process_memory; do
-    process_uuid="${process_uuid// /}"; process_pid="${process_pid// /}"
-    process_name="${process_name// /}"; process_memory="${process_memory// /}"
-    [[ "$process_uuid" == "$GPU0_UUID" ]] || continue
-    GPU0_ROWS=$((GPU0_ROWS + 1))
-    [[ "$process_name" == '/usr/share/rustdesk/rustdesk' && "$process_memory" -lt 256 ]] || die "unexpected process on GPU 0: $process_name (${process_memory}MiB)"
-    [[ "$(readlink -f "/proc/$process_pid/exe" 2>/dev/null || true)" == '/usr/share/rustdesk/rustdesk' ]] || die 'GPU 0 desktop process identity does not match RustDesk'
-  done <<< "$COMPUTE_CSV"
-  (( GPU0_ROWS == 1 )) || die "expected exactly one RustDesk compute process on GPU 0; found $GPU0_ROWS"
-fi
 
 for p in "$CONTROL_PORT" "$NODE_PORT"; do
   if ! ( : </dev/tcp/127.0.0.1/"$p" ) 2>/dev/null; then :; else die "port $p is already occupied"; fi
