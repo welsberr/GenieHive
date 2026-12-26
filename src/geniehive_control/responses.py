@@ -69,7 +69,17 @@ def to_chat(body):
         raise ValueError('input must be text or a list')
     for item in items:
         kind = item.get('type', 'message')
-        if kind == 'message':
+        if kind == 'additional_tools':
+            # Codex Responses-Lite carries incremental tool declarations in
+            # the input stream instead of the top-level `tools` field. The
+            # stateless adapter can expose these declarations for this
+            # request, which is sufficient for Codex's self-contained turns.
+            tools = item.get('tools', [])
+            if not isinstance(tools, list):
+                raise ValueError('additional_tools.tools must be a list')
+            for tool in tools:
+                add_tool(tool)
+        elif kind == 'message':
             role = item['role']
             if role not in ('system', 'developer', 'user', 'assistant'):
                 raise ValueError('Unsupported message role')
